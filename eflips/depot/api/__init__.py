@@ -88,6 +88,11 @@ from eflips.depot.api.private.depot import (
     depot_smallest_possible_size,
     create_depots_from_wish,
     estimate_service_capacity,
+    depot_flow_balance,
+    group_rotations_by_start_depot,
+    rotations_with_their_ends,
+    check_depot_flow_balance,
+    UnbalancedDepotsException,
 )
 from eflips.depot.api.private.results_to_database import (
     get_finished_schedules_per_vehicle,
@@ -495,7 +500,7 @@ def generate_depot_layout(
     """
     Generates one or more depots for the scenario.
 
-    First, the rotations are scanned to identify all the spots that serve as start *and* end of a rotation. Then the set
+    First, the rotations are scanned to identify all the spots that serve as start *or* end of a rotation. Then the set
     of rotations for these spots are checked for vehicle types that are used there. Next, the amount of vehicles that
     are simultaneously present at the depot is calculated. Then a depot layout with an arrival and a charging area for
     each vehicle type is created. The capacity of each area is taken from the calculated amount of vehicles.
@@ -528,15 +533,20 @@ def generate_depot_layout(
                 raise ValueError("Depot already exists.")
             delete_depots(scenario, session)
 
-        # Identify all the spots that serve as start *and* end of a rotation
+        # Identify all the spots that serve as start *or* end of a rotation. A rotation may start at one depot and
+        # end at another one. Then it counts for both of them.
+        rotations_by_stop: Dict[Station, Dict[VehicleType, List[Rotation]]] = {}
         for (
             first_last_stop_tup,
-            vehicle_type_dict,
+            rotations_by_vehicle_type,
         ) in group_rotations_by_start_end_stop(scenario.id, session).items():
-            first_stop, last_stop = first_last_stop_tup
-            if first_stop != last_stop:
-                raise ValueError("First and last stop of a rotation are not the same.")
+            for stop in dict.fromkeys(first_last_stop_tup):
+                for vehicle_type, rotations in rotations_by_vehicle_type.items():
+                    rotations_by_stop.setdefault(stop, {}).setdefault(
+                        vehicle_type, []
+                    ).extend(rotations)
 
+        for first_stop, vehicle_type_dict in rotations_by_stop.items():
             # Create one direct slot for each rotation (it's way too much, but should work)
             vt_capacity_dict: Dict[VehicleType, Dict[AreaType, None | int]] = {}
             rotation_count_depot = 0
@@ -883,16 +893,20 @@ def init_simulation(
     # However, we need to override quite a lot of the settings
     # The ["general"]["SIMULATION_TIME"] entry is calculated from the difference between the first and last departure
     # time in the vehicle schedule
-    rotation_query = session.query(Rotation).filter(Rotation.scenario_id == scenario.id)
-    if rotation_ids is not None:
-        rotation_query = rotation_query.filter(Rotation.id.in_(rotation_ids))
+    # The rotations are loaded once, with the depots they start and end at as the database has got them now.
+    rotations = rotations_with_their_ends(scenario.id, session, rotation_ids)
+
+    # A rotation may end at another depot than it starts at. As the schedule is repeated, each depot must get
+    # back as many vehicles as it sends out.
+    check_depot_flow_balance(scenario.id, session, rotations=rotations)
+
     vehicle_schedules = [
         VehicleSchedule.from_rotation(
             rotation,
             scenario=scenario,
             session=session,
         )
-        for rotation in rotation_query.all()
+        for rotation in rotations
     ]
 
     if repetition_period is None:
@@ -920,8 +934,9 @@ def init_simulation(
     # Clear old vehicle counts, if they exist
     eflips.globalConstants["depot"]["vehicle_count"] = {}
 
-    grouped_rotations = group_rotations_by_start_end_stop(
-        scenario.id, session, rotation_ids=rotation_ids
+    # A rotation takes its vehicle from the depot it starts at, wherever it ends.
+    rotations_by_start_depot = group_rotations_by_start_depot(
+        scenario.id, session, rotations=rotations
     )
 
     # We need to calculate roughly how many vehicles we need for each depot
@@ -948,13 +963,9 @@ def init_simulation(
         else:
             # Calculate it from the amount of rotations with a 4x margin because 4 times of repetition
             # in repeat_vehicle_schedules()
-            if rotation_ids is not None:
-                # The grouping only contains the filtered rotations; a depot
-                # whose rotations are all outside the filter simply gets no
-                # vehicles (and a warning below).
-                rotations = grouped_rotations.get((depot.station, depot.station), {})
-            else:
-                rotations = grouped_rotations[(depot.station, depot.station)]
+            # A depot without rotations (e.g. all of them outside the `rotation_ids` filter) simply gets no
+            # vehicles (and a warning below).
+            rotations_of_depot = rotations_by_start_depot.get(depot, {})
 
             for vehicle_type in vehicle_types_for_depot:
                 vehicle_type_object = (
@@ -965,7 +976,7 @@ def init_simulation(
                     )
                     .one()
                 )
-                vehicle_count = len(rotations.get(vehicle_type_object, []))
+                vehicle_count = len(rotations_of_depot.get(vehicle_type_object, []))
 
                 if vehicle_count > 0:
                     eflips.globalConstants["depot"]["vehicle_count"][depot_id][
@@ -1009,7 +1020,8 @@ def run_simulation(simulation_host: SimulationHost) -> Dict[str, DepotEvaluation
     :param simulation_host: A "black box" object containing all input data for the simulation.
 
     :return: A dictionary of :class:`eflips.depot.evaluation.DepotEvaluation` objects. The keys are the depot IDs, as
-        strings.
+        strings. Each vehicle is in the evaluation of the first depot it arrives at, also if it visits other depots
+        later.
     """
     simulation_host.run()
 
@@ -1036,10 +1048,10 @@ def run_simulation(simulation_host: SimulationHost) -> Dict[str, DepotEvaluation
         indizes_to_remove = []
         for i in range(len(ev.vehicle_generator.items)):
             vehicle = copy.copy(ev.vehicle_generator.items[i])
-            depot_ids = [trip.destination.ID for trip in vehicle.finished_trips]
-            if len(set(depot_ids)) > 1:
-                raise ValueError("Vehicle has finished trips in multiple depots.")
-            if len(depot_ids) == 0 or depot_ids[0] != depot_id:
+            # A vehicle may visit more than one depot. It is listed under the first one it arrives at, so that
+            # each vehicle is in the results exactly once.
+            finished_trips = sorted(vehicle.finished_trips, key=lambda trip: trip.atd)
+            if len(finished_trips) == 0 or finished_trips[0].destination.ID != depot_id:
                 indizes_to_remove.append(i)
 
         for index in sorted(indizes_to_remove, reverse=True):
@@ -1082,31 +1094,35 @@ def add_evaluation_to_database(
     delay_exp = DelayedTripException()
     errors = []
 
-    for depot_id, depot_evaluation in depot_evaluations.items():
-        simulation_start_time = depot_evaluation.sim_start_datetime
+    # A vehicle may visit more than one depot, so the areas and the waiting areas of all depots are needed
+    area_cache = {
+        area.id: area
+        for area in session.query(Area)
+        .filter(Area.scenario_id == scenario.id)
+        .options(joinedload(Area.depot))
+        .all()
+    }
+    depot_of_area = {area_id: area.depot_id for area_id, area in area_cache.items()}
 
-        # Depot-layer operations
-
-        list_of_assigned_rotations = []
-
+    waiting_area_ids: Dict[int, int] = {}
+    for depot in session.query(Depot).filter(Depot.scenario_id == scenario.id):
         waiting_area_id = (
             session.query(Area.id)
-            .filter(Area.depot_id == int(depot_id), ~Area.processes.any())
+            .filter(Area.depot_id == depot.id, ~Area.processes.any())
             .scalar()
         )
+        if str(depot.id) in depot_evaluations:
+            assert isinstance(waiting_area_id, int) and waiting_area_id > 0, (
+                f"Waiting area id should be an integer greater than 0. For every depot there must be at least "
+                f"one waiting area."
+            )
+        if waiting_area_id is not None:
+            waiting_area_ids[depot.id] = waiting_area_id
 
-        assert isinstance(waiting_area_id, int) and waiting_area_id > 0, (
-            f"Waiting area id should be an integer greater than 0. For every depot there must be at least "
-            f"one waiting area."
-        )
+    list_of_assigned_rotations = []
 
-        area_cache = {
-            area.id: area
-            for area in session.query(Area)
-            .filter(Area.depot_id == int(depot_id))
-            .options(joinedload(Area.depot))
-            .all()
-        }
+    for depot_id, depot_evaluation in depot_evaluations.items():
+        simulation_start_time = depot_evaluation.sim_start_datetime
 
         for current_vehicle in depot_evaluation.vehicle_generator.items:
             # Vehicle-layer operations
@@ -1149,9 +1165,10 @@ def add_evaluation_to_database(
             generate_vehicle_events(
                 dict_of_events,
                 current_vehicle,
-                waiting_area_id,
+                waiting_area_ids,
                 earliest_time,
                 latest_time,
+                depot_of_area,
             )
 
             # Python passes dictionaries by reference
@@ -1169,9 +1186,11 @@ def add_evaluation_to_database(
                 area_cache,
             )
 
-        # Postprocessing of events
-        update_vehicle_in_rotation(session, scenario, list_of_assigned_rotations)
-        update_waiting_events(session, scenario, waiting_area_id)
+    # Postprocessing of events. It comes after all vehicles, as the events of a depot may be those of vehicles from
+    # more than one evaluation.
+    update_vehicle_in_rotation(session, scenario, list_of_assigned_rotations)
+    for depot_id in depot_evaluations.keys():
+        update_waiting_events(session, scenario, waiting_area_ids[int(depot_id)])
 
     if delay_exp.has_errors:
         errors.append(delay_exp)
@@ -1276,7 +1295,11 @@ def generate_depot_optimal_size(
         ) in grouped_rotations.items():
             first_stop, last_stop = first_last_stop_tup
             if first_stop != last_stop:
-                raise ValueError("First and last stop of a rotation are not the same.")
+                raise ValueError(
+                    "First and last stop of a rotation are not the same. Rotations that start at one depot and end "
+                    "at another one are not supported when finding the size of a depot. Use generate_depot_layout() "
+                    "or create the depots yourself."
+                )
 
             station = first_stop
             rotation_count_depot = sum(
@@ -1565,6 +1588,12 @@ def generate_optimal_depot_layout(
         # Group all the rotations by their start and end stop (depot)
 
         grouped_rotations = group_rotations_by_start_end_stop(scenario.id, session)
+        if any(first_stop != last_stop for first_stop, last_stop in grouped_rotations):
+            raise ValueError(
+                "First and last stop of a rotation are not the same. Rotations that start at one depot and end "
+                "at another one are not supported when finding the layout of a depot. Use generate_depot_layout() "
+                "or create the depots yourself."
+            )
         assert len(grouped_rotations) == len(depot_config_wishes), (
             "The number of depot configuration wishes must be equal to the number of depots in the scenario."
             f"Found {len(depot_config_wishes)} wishes and {len(grouped_rotations)} depots."

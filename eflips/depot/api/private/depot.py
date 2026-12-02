@@ -19,6 +19,7 @@ from eflips.model import (
     Plan,
     AreaType,
     Rotation,
+    Route,
     Trip,
     Station,
     VehicleType,
@@ -185,7 +186,11 @@ def delete_depots(scenario: Scenario, session: Session) -> None:
     session.query(Depot).filter(Depot.scenario_id == scenario.id).delete()
     # delete plan
     session.query(Plan).filter(Plan.scenario_id == scenario.id).delete()
-    # delete assoc_plan_process
+
+    # The stations that are loaded would still point to their deleted depot
+    for instance in list(session.identity_map.values()):
+        if isinstance(instance, Station):
+            session.expire(instance, ["depot"])
 
 
 def _time_to_seconds(t) -> int:
@@ -482,6 +487,38 @@ def find_first_last_stop_for_rotation_id(
     return first_stop, last_stop, vehicle_type
 
 
+def rotations_with_their_ends(
+    scenario_id: int,
+    session: sqlalchemy.orm.session.Session,
+    rotation_ids: Optional[Collection[int]] = None,
+) -> List[Rotation]:
+    """
+    Load the rotations of a scenario with what :attr:`eflips.model.Rotation.start_depot` and
+    :attr:`eflips.model.Rotation.end_depot` need, so that reading these does not query once for each rotation.
+
+    :param scenario_id: The id of the scenario
+    :param session: An SQLAlchemy session object
+    :param rotation_ids: An optional collection of rotation ids. If given, only these rotations are loaded.
+    :return: The rotations
+    """
+    # The depot of a station is read anew (`populate_existing`): the session may have loaded the station before
+    # its depot was created or deleted, e.g. by a query that does not go through the session's objects.
+    trip_route = sqlalchemy.orm.joinedload(Rotation.trips).joinedload(Trip.route)
+    rotations = (
+        session.query(Rotation)
+        .filter(Rotation.scenario_id == scenario_id)
+        .options(
+            trip_route.joinedload(Route.departure_station).joinedload(Station.depot)
+        )
+        .options(trip_route.joinedload(Route.arrival_station).joinedload(Station.depot))
+        .options(sqlalchemy.orm.joinedload(Rotation.vehicle_type))
+        .populate_existing()
+    )
+    if rotation_ids is not None:
+        rotations = rotations.filter(Rotation.id.in_(rotation_ids))
+    return list(rotations.all())
+
+
 def group_rotations_by_start_end_stop(
     scenario_id: int,
     session: sqlalchemy.orm.session.Session,
@@ -519,6 +556,119 @@ def group_rotations_by_start_end_stop(
         grouped_rotations[(first_stop, last_stop)][vehicle_type].append(rotation)
 
     return grouped_rotations
+
+
+class UnbalancedDepotsException(ValueError):
+    """
+    Over the schedule, a depot receives more (or fewer) vehicles of a type than leave it.
+
+    The simulation repeats the schedule, so such a depot would fill up (or run out of vehicles).
+    """
+
+    def __init__(self, imbalance: Dict[Tuple[Depot, VehicleType], int]):
+        self.imbalance = imbalance
+        """The surplus of arriving over departing rotations, for each depot and vehicle type where it is not zero."""
+        super().__init__()
+
+    def __str__(self) -> str:
+        entries = "; ".join(
+            f"depot {depot.id} ({depot.name}), vehicle type {vehicle_type.id} ({vehicle_type.name}): "
+            f"{abs(surplus)} more rotation(s) {'end' if surplus > 0 else 'start'} than "
+            f"{'start' if surplus > 0 else 'end'} there"
+            for (depot, vehicle_type), surplus in self.imbalance.items()
+        )
+        return (
+            "The rotations do not return as many vehicles to each depot as they take from it. As the schedule is "
+            f"repeated, the depots cannot be simulated: {entries}. Add trips that bring the vehicles back."
+        )
+
+
+def depot_flow_balance(
+    scenario_id: int,
+    session: sqlalchemy.orm.session.Session,
+    rotation_ids: Optional[Collection[int]] = None,
+    rotations: Optional[List[Rotation]] = None,
+) -> Dict[Tuple[Depot, VehicleType], int]:
+    """
+    For each depot and vehicle type, count the rotations that end at the depot minus those that start there.
+
+    A rotation may start at one depot and end at another one. Over the whole schedule, each depot must then get back
+    as many vehicles of each type as it sends out: a positive number here is a depot that fills up, a negative one a
+    depot that runs out of vehicles.
+
+    :param scenario_id: The id of the scenario
+    :param session: An SQLAlchemy session object
+    :param rotation_ids: An optional collection of rotation ids. If given, only these rotations are counted.
+    :param rotations: The rotations, if :func:`rotations_with_their_ends` has loaded them already. Then `rotation_ids`
+        is not used.
+    :return: A dictionary with the surplus of ending over starting rotations for each depot and vehicle type that has
+        got at least one rotation. Ends of a rotation at a station without a depot are not counted.
+    """
+    if rotations is None:
+        rotations = rotations_with_their_ends(scenario_id, session, rotation_ids)
+    balance: Dict[Tuple[Depot, VehicleType], int] = {}
+    for rotation in rotations:
+        for depot, change in ((rotation.start_depot, -1), (rotation.end_depot, 1)):
+            if depot is not None:
+                key = (depot, rotation.vehicle_type)
+                balance[key] = balance.get(key, 0) + change
+    return balance
+
+
+def group_rotations_by_start_depot(
+    scenario_id: int,
+    session: sqlalchemy.orm.session.Session,
+    rotation_ids: Optional[Collection[int]] = None,
+    rotations: Optional[List[Rotation]] = None,
+) -> Dict[Depot, Dict[VehicleType, List[Rotation]]]:
+    """
+    Group the rotations by the depot they start at (the one their vehicle comes from), then by vehicle type.
+
+    :param scenario_id: The id of the scenario
+    :param session: An SQLAlchemy session object
+    :param rotation_ids: An optional collection of rotation ids. If given, only these rotations are grouped.
+    :param rotations: The rotations, if :func:`rotations_with_their_ends` has loaded them already. Then `rotation_ids`
+        is not used.
+    :return: A dictionary of the rotations for each depot and vehicle type. Rotations that do not start at a depot are
+        left out.
+    """
+    if rotations is None:
+        rotations = rotations_with_their_ends(scenario_id, session, rotation_ids)
+    grouped: Dict[Depot, Dict[VehicleType, List[Rotation]]] = {}
+    for rotation in rotations:
+        depot = rotation.start_depot
+        if depot is not None:
+            grouped.setdefault(depot, {}).setdefault(rotation.vehicle_type, []).append(
+                rotation
+            )
+    return grouped
+
+
+def check_depot_flow_balance(
+    scenario_id: int,
+    session: sqlalchemy.orm.session.Session,
+    rotation_ids: Optional[Collection[int]] = None,
+    rotations: Optional[List[Rotation]] = None,
+) -> None:
+    """
+    Make sure each depot gets back as many vehicles of each type as it sends out.
+
+    :param scenario_id: The id of the scenario
+    :param session: An SQLAlchemy session object
+    :param rotation_ids: An optional collection of rotation ids. If given, only these rotations are counted.
+    :param rotations: The rotations, if :func:`rotations_with_their_ends` has loaded them already. Then `rotation_ids`
+        is not used.
+    :raises UnbalancedDepotsException: If this is not the case. See :func:`depot_flow_balance`.
+    """
+    imbalance = {
+        key: surplus
+        for key, surplus in depot_flow_balance(
+            scenario_id, session, rotation_ids=rotation_ids, rotations=rotations
+        ).items()
+        if surplus != 0
+    }
+    if len(imbalance) > 0:
+        raise UnbalancedDepotsException(imbalance)
 
 
 class ProcessType(Enum):
@@ -643,7 +793,7 @@ def generate_depot(
         scenario=scenario,
         name=f"Depot at {station.name}",
         name_short=station.name_short,
-        station_id=station.id,
+        station=station,
     )
     session.add(depot)
 
@@ -1510,7 +1660,7 @@ def create_depots_from_wish(
             scenario=scenario,
             name=f"Depot at {station.name}",
             name_short=station.name_short,
-            station_id=station.id,
+            station=station,
         )
         session.add(depot)
 

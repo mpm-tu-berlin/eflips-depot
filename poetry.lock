@@ -819,14 +819,14 @@ simpy = ">=4.0.1,<5.0.0"
 
 [[package]]
 name = "eflips-model"
-version = "11.4.0"
+version = "11.5.0"
 description = "A common data model for the eflips family of electric vehicle simulation & optimization tools."
 optional = false
 python-versions = "<3.16,>=3.11"
 groups = ["main"]
 files = [
-    {file = "eflips_model-11.4.0-py3-none-any.whl", hash = "sha256:dc4e5f27c0db6a92a04032c7aeb92f6661a7162b680ccab473484562408c82ca"},
-    {file = "eflips_model-11.4.0.tar.gz", hash = "sha256:c1f528ae3ab8d610a911d53ddcf66a230c9368201a22a8c27a9c59d382032afc"},
+    {file = "eflips_model-11.5.0-py3-none-any.whl", hash = "sha256:85ca3b86485906e0b11019353963045f352add1bce7c1edb7d4e64566fdb3970"},
+    {file = "eflips_model-11.5.0.tar.gz", hash = "sha256:1bac60706a5d3b857a100bf3d3752b40ed9180f00a8d0cd11aa89a797264108d"},
 ]
 
 [package.dependencies]
@@ -3853,4 +3853,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "0aa84b309b3b36cce1af3e5d7d2629b5618a7b9651915bdca768e1339083c149"
+content-hash = "6ff01c8ce04c744bcc6b46463f064966ae055fdff22f4e9daddaaf766813fe47"

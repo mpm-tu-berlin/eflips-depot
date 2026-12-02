@@ -4,7 +4,7 @@ import logging
 import math
 import warnings
 from datetime import timedelta
-from typing import List, Dict
+from typing import List, Dict, Union
 
 import numpy as np
 from eflips.model import Event, EventType, Rotation, Vehicle, Area, AreaType
@@ -153,9 +153,10 @@ def get_finished_schedules_per_vehicle(
 def generate_vehicle_events(
     dict_of_events,
     current_vehicle: SimpleVehicle,
-    virtual_waiting_area_id: int,
+    virtual_waiting_area_id: Union[int, Dict[int, int]],
     earliest_time: datetime.datetime,
     latest_time: datetime.datetime,
+    depot_of_area: Union[Dict[int, int], None] = None,
 ) -> None:
     """
     This function generates and ordered dictionary storing the data related to an event.
@@ -174,17 +175,38 @@ def generate_vehicle_events(
 
     :param current_vehicle: a :class:`eflips.depot.simple_vehicle.SimpleVehicle` object.
 
-    :param virtual_waiting_area_id: the id of the virtual waiting area. Vehicles waiting for the first process will park here.
+    :param virtual_waiting_area_id: the id of the virtual waiting area. Vehicles waiting for the first process will park
+        here. A vehicle that visits more than one depot needs a dictionary instead, giving the id of the virtual
+        waiting area for the id of each depot. Then `depot_of_area` is needed, too.
 
     :param earliest_time: the earliest relevant time of the current vehicle. Any events earlier than this will not be
         handled.
 
     :param latest_time: the latest relevant time of the current vehicle. Any events later than this will not be handled.
 
+    :param depot_of_area: a dictionary giving the id of the depot for the id of each area. Only needed if
+        `virtual_waiting_area_id` is a dictionary.
+
     :return: None. The results are added to the dictionary.
     """
 
     logger = logging.getLogger(__name__)
+
+    def depot_id_of(area) -> int:
+        """The depot of an area as the simulation names it (a line area's rows are named "<area id>_<row>")."""
+        if isinstance(virtual_waiting_area_id, int):
+            # There is only one depot. Its id is not needed.
+            return 0
+        if depot_of_area is None:
+            raise ValueError(
+                "With one waiting area for each depot, depot_of_area is needed."
+            )
+        return depot_of_area[int(str(area).split("_")[0])]
+
+    if isinstance(virtual_waiting_area_id, int):
+        waiting_area_of_depot = {0: virtual_waiting_area_id}
+    else:
+        waiting_area_of_depot = virtual_waiting_area_id
 
     # For convenience
     area_log = current_vehicle.logger.loggedData["dwd.current_area"]
@@ -193,6 +215,13 @@ def generate_vehicle_events(
 
     # Handling waiting events
     waiting_log_timekeys = sorted(waiting_log.keys())
+
+    # The area of the first process, for each depot the vehicle has been in
+    first_area_of_depot: Dict[int, object] = {}
+    for timekey in waiting_log_timekeys:
+        first_area_of_depot.setdefault(
+            depot_id_of(waiting_log[timekey]["area"]), waiting_log[timekey]["area"]
+        )
 
     for idx in range(len(waiting_log_timekeys)):
         waiting_end_time = waiting_log_timekeys[idx]
@@ -211,9 +240,10 @@ def generate_vehicle_events(
 
             start_time = waiting_end_time - waiting_info["waiting_time"]
 
-            if waiting_info["area"] == waiting_log[waiting_log_timekeys[0]]["area"]:
-                # if the vehicle is waiting for the first process, put it in the virtual waiting area
-                waiting_area_id = virtual_waiting_area_id
+            depot_id = depot_id_of(waiting_info["area"])
+            if waiting_info["area"] == first_area_of_depot[depot_id]:
+                # if the vehicle is waiting for the first process, put it in the virtual waiting area of that depot
+                waiting_area_id = waiting_area_of_depot[depot_id]
             else:
                 # If the vehicle is waiting for other processes,
                 # put it in the area of the prodecessor process of the waited process.
