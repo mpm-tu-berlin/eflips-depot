@@ -396,17 +396,11 @@ class VehicleSchedule:
 
         opportunity_charging = rot.allow_opportunity_charging
 
-        # Find the depot at the start and end of the rotation
-        start_depot = (
-            session.query(Depot)
-            .filter(Depot.station_id == trips[0].route.departure_station_id)
-            .one_or_none()
-        )
-        end_depot = (
-            session.query(Depot)
-            .filter(Depot.station_id == trips[-1].route.arrival_station_id)
-            .one_or_none()
-        )
+        # Find the depot at the start and end of the rotation. They may be different ones. They are read from the
+        # stations as the session has got them: after creating or deleting a depot by a query that does not go
+        # through the session's objects, load the rotations with `rotations_with_their_ends()` first.
+        start_depot = rot.start_depot
+        end_depot = rot.end_depot
 
         if start_depot is None or end_depot is None:
             raise ValueError(f"Rotation {rot.id} has no depot at the start or end.")

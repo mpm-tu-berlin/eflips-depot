@@ -62,8 +62,9 @@ class SimulationHost:
         depots to simulate, their template and if a GUI should be shown. Based
         on this input, DepotHost instances are created.
 
-        The parallel simulation of multiple depots has not been tested yet,
-        therefore to_simulate must have only one entry.
+        With more than one entry, the depots are simulated together. A
+        vehicle may then go from one depot to another one: it arrives at the
+        destination of its trip.
 
     Attributes:
     tictoc: [eflips.helperFunctions.Tictoc] measures execution time

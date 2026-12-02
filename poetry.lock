@@ -819,14 +819,14 @@ simpy = ">=4.0.1,<5.0.0"
 
 [[package]]
 name = "eflips-model"
-version = "11.4.0"
+version = "11.5.0"
 description = "A common data model for the eflips family of electric vehicle simulation & optimization tools."
 optional = false
 python-versions = "<3.16,>=3.11"
 groups = ["main"]
 files = [
-    {file = "eflips_model-11.4.0-py3-none-any.whl", hash = "sha256:dc4e5f27c0db6a92a04032c7aeb92f6661a7162b680ccab473484562408c82ca"},
-    {file = "eflips_model-11.4.0.tar.gz", hash = "sha256:c1f528ae3ab8d610a911d53ddcf66a230c9368201a22a8c27a9c59d382032afc"},
+    {file = "eflips_model-11.5.0-py3-none-any.whl", hash = "sha256:85ca3b86485906e0b11019353963045f352add1bce7c1edb7d4e64566fdb3970"},
+    {file = "eflips_model-11.5.0.tar.gz", hash = "sha256:1bac60706a5d3b857a100bf3d3752b40ed9180f00a8d0cd11aa89a797264108d"},
 ]
 
 [package.dependencies]
@@ -845,14 +845,14 @@ typing-extensions = ">=4.5,<5.0"
 
 [[package]]
 name = "eflips-opt"
-version = "2.0.0"
+version = "2.1.1"
 description = "A collection of pre-simulation optimization algorithms for eFLIPS."
 optional = false
 python-versions = "<3.15,>=3.11"
 groups = ["main"]
 files = [
-    {file = "eflips_opt-2.0.0-py3-none-any.whl", hash = "sha256:ffe646463ae5b4ac806c717860dba56bbe9063d935675b936a4fde27dcae6e5c"},
-    {file = "eflips_opt-2.0.0.tar.gz", hash = "sha256:ce688785bbb3519f21c3745e61befcd797678f032f7bb56224006df99d38746a"},
+    {file = "eflips_opt-2.1.1-py3-none-any.whl", hash = "sha256:f2166a7fc10793c63ee77220bab60713d3b59405de8c27238b136f6de01c33b5"},
+    {file = "eflips_opt-2.1.1.tar.gz", hash = "sha256:1db8a88ad59c8d708469817480b98c9f7ce2870993c75b212806ab4830a4c519"},
 ]
 
 [package.dependencies]
@@ -860,7 +860,7 @@ dash-cytoscape = ">=1.0.2,<2.0"
 eflips-model = ">=11.4.0,<12.0.0"
 eflips-schedule-rust = ">=3.2.0,<4.0"
 gurobipy = [
-    {version = ">=12.0.1,<13.0", markers = "python_version < \"3.14\""},
+    {version = ">=12.0.1,<14.0", markers = "python_version < \"3.14\""},
     {version = ">=13.0.1,<14.0", markers = "python_version == \"3.14\""},
 ]
 kaleido = "0.2.1"
@@ -1237,46 +1237,11 @@ test = ["objgraph", "psutil", "setuptools"]
 
 [[package]]
 name = "gurobipy"
-version = "12.0.3"
-description = "Python interface to Gurobi"
-optional = false
-python-versions = ">=3.9"
-groups = ["main"]
-markers = "python_version < \"3.14\""
-files = [
-    {file = "gurobipy-12.0.3-cp310-cp310-macosx_10_9_universal2.whl", hash = "sha256:83882c4552e2b2f1bd70623b9822d307bd5119154d3d9ff5a0071a681c9a29a5"},
-    {file = "gurobipy-12.0.3-cp310-cp310-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:1e6881e29f870f639bd005b53c217a58a8ad1f54c94d8f14269002654de515fa"},
-    {file = "gurobipy-12.0.3-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f188e4685969f05604be52855814072d963d53b1cf94d0f3f1bc5b56f4468ebb"},
-    {file = "gurobipy-12.0.3-cp310-cp310-win_amd64.whl", hash = "sha256:552443272db1e8c533a96ca6afb52267650374d01f08102b94d68312b23b4318"},
-    {file = "gurobipy-12.0.3-cp311-cp311-macosx_10_9_universal2.whl", hash = "sha256:03a833da391549a85e41dbde6339deea8f19cfa556efc887cab878207ffb318d"},
-    {file = "gurobipy-12.0.3-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:f980145d84bc739a2d28a23160b9c4c8ea7ba9cdaf8a8e0d7c98d9fb4b8222ae"},
-    {file = "gurobipy-12.0.3-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:2671dfa6c8fa2feb4af6efaaf2e15a355556f4f67f8b4a1787c9854be8044aa0"},
-    {file = "gurobipy-12.0.3-cp311-cp311-win_amd64.whl", hash = "sha256:3304f422922de75f8cb111c64515e58232d8c853205db523cc6bdcc4209c7e94"},
-    {file = "gurobipy-12.0.3-cp312-cp312-macosx_10_9_universal2.whl", hash = "sha256:020f23277f630e079eac114385eabd1bd9fb4ac22f8796ed5ba6d915ce4f141b"},
-    {file = "gurobipy-12.0.3-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:72bbf544bc05060bb93909b79715ace4c0f416198f7622a985cabb9e8e99aa1c"},
-    {file = "gurobipy-12.0.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:b3f971caf270f671b6ffcf5b937b3c0430a5264b0f01529dc8681d61c221f215"},
-    {file = "gurobipy-12.0.3-cp312-cp312-win_amd64.whl", hash = "sha256:af18fd03d5dc3f6e5f590c372ad288b8430a6d88a5b5e66cfcd8432f86ee8650"},
-    {file = "gurobipy-12.0.3-cp313-cp313-macosx_10_13_universal2.whl", hash = "sha256:a8552e47673cb6f1fd351edf8fcad86b02f832cbfb57d90ef21e0397e96d138e"},
-    {file = "gurobipy-12.0.3-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:be05c074141c8a126c8aaeccc41795ab091a666eabb39ca1ff98a74bde81e663"},
-    {file = "gurobipy-12.0.3-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:79a333766e27fef7902ceeefbcf0279a1ca393a27a72ea62f8e301b21aa17d59"},
-    {file = "gurobipy-12.0.3-cp313-cp313-win_amd64.whl", hash = "sha256:e0f9ed55077e622021369bb9df2ca3b00c86b678792a3b1556cc59f67348fab0"},
-    {file = "gurobipy-12.0.3-cp39-cp39-macosx_10_9_universal2.whl", hash = "sha256:5da79cbbcc95c277008199d6c37fb53898468d4d1528eb7793bd8995066a27b9"},
-    {file = "gurobipy-12.0.3-cp39-cp39-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:76224c12c8ce7cc1b3221ad9da392ccd955edd8d83becd6e41bd883cb235a94c"},
-    {file = "gurobipy-12.0.3-cp39-cp39-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:940e21dfcb82fbbadeba893f4d01d3348f0d595692fac56f4e28a4199f541b18"},
-    {file = "gurobipy-12.0.3-cp39-cp39-win_amd64.whl", hash = "sha256:af87114a6125a1e5171db5c61867f33c4a41605548de8766b3cbfa5aa2c6de05"},
-]
-
-[package.extras]
-matrixapi = ["numpy", "scipy"]
-
-[[package]]
-name = "gurobipy"
 version = "13.0.3"
 description = "Python interface to Gurobi"
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "python_version == \"3.14\""
 files = [
     {file = "gurobipy-13.0.3-cp310-cp310-macosx_10_9_universal2.whl", hash = "sha256:fd5189bd3507fe546323f3dafa0d000e3691288a9ad8bb7e2f74eed7e4af1f8c"},
     {file = "gurobipy-13.0.3-cp310-cp310-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:a3ed4b02d1412f94b579f329bacb8c9de31bfeb74c3b487c29ac75c0977aee2b"},
@@ -3853,4 +3818,4 @@ type = ["pytest-mypy (>=1.0.1) ; platform_python_implementation != \"PyPy\""]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "0aa84b309b3b36cce1af3e5d7d2629b5618a7b9651915bdca768e1339083c149"
+content-hash = "6ff01c8ce04c744bcc6b46463f064966ae055fdff22f4e9daddaaf766813fe47"
